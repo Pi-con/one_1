@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>积分管理系统 - 调整积分</title>
+    <link rel="stylesheet" href="/css/points_adjust.css">
+</head>
+<body>
+<!-- 积分调整弹窗 -->
+<div class="modal-overlay">
+    <div class="modal-container">
+        <div class="modal-header">
+            <h3 class="modal-title">调整用户积分</h3>
+            <button class="modal-close" onclick="window.history.back()">&times;</button>
+        </div>
+
+        <div class="modal-body">
+            <div class="user-info">
+                <img id="urlImage" alt="用户头像" class="user-avatar">
+                <div class="user-details">
+                    <div class="user-name"></div>
+                    <div class="user-meta"></div>
+                </div>
+                <div class="current-points">
+                    当前积分: <span class="points-value"></span>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>调整类型</label>
+                <div class="adjust-type">
+                    <div class="adjust-option active" data-type="add">增加积分</div>
+                    <div class="adjust-option" data-type="subtract">扣除积分</div>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="pointsAmount">积分数量</label>
+                <input type="number" id="pointsAmount" class="form-control" placeholder="请输入积分数量" min="1" value="100">
+                <div class="error-message" id="pointsAmountError">请输入有效的积分数量</div>
+            </div>
+
+            <div class="form-group" id="reasonGroup">
+                <label for="adjustReason">调整原因</label>
+                <select id="adjustReason" class="form-control reason-select">
+                    <option value="">-- 请选择调整原因 --</option>
+                </select>
+                <div class="error-message" id="adjustReasonError">请选择调整原因</div>
+            </div>
+
+            <div class="form-group" id="remarkGroup">
+                <label for="adjustRemark">备注说明</label>
+                <textarea id="adjustRemark" class="form-control" rows="3" placeholder="请填写调整原因的具体说明"></textarea>
+                <div class="error-message" id="adjustRemarkError">请填写备注说明</div>
+            </div>
+
+            <div class="new-points">
+                <div class="new-points-label">调整后积分</div>
+                <div class="new-points-value"></div>
+            </div>
+        </div>
+
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="window.history.back()">取消</button>
+            <button class="btn btn-primary" id="confirmBtn">确认调整</button>
+        </div>
+    </div>
+</div>
+
+<!-- 成功提示 -->
+<div class="notification success-notification" id="successNotification">
+    <div class="notification-icon">
+        <svg viewBox="0 0 24 24">
+            <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/>
+        </svg>
+    </div>
+    <div class="notification-content">
+        <div class="notification-title">操作成功</div>
+        <div class="notification-message">用户积分已成功调整</div>
+    </div>
+    <div class="progress-bar"></div>
+</div>
+
+<!-- 失败提示 -->
+<div class="notification error-notification" id="errorNotification">
+    <div class="notification-icon">
+        <svg viewBox="0 0 24 24">
+            <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+        </svg>
+    </div>
+    <div class="notification-content">
+        <div class="notification-title">操作失败</div>
+        <div class="notification-message" id="errorMessage">用户积分调整失败，请重试</div>
+    </div>
+    <div class="progress-bar"></div>
+</div>
+
+<script th:src="@{/webjars/jquery/3.6.0/jquery.min.js}"></script>
+<script>
+    //默认跳转login
+    $(document).ready(function() {
+        // 检查登录状态并加载用户信息
+        function checkLogin() {
+            $.ajax({
+                url: '/LoginApi/currentUser',
+                type: 'GET',
+                success: function(data) {
+                    $.ajax({
+                        url:'MyApi/getCurrentAvatar',
+                        type:'post',
+                        data:{
+                            userId:data.id
+                        },
+                        success:function (dataUser){
+                            $('#urlImage').attr('src', "http://localhost:8080"+dataUser.avatar_url);
+                        }
+                    })
+                },
+                error: function() {
+                    window.location.href = '/';
+                }
+            });
+        }
+
+        // 初始检查
+        checkLogin();
+    });
+
+    // 全局变量，防止重复提交
+    let isSubmitting = false;
+    var urlSearchParams = new URLSearchParams(window.location.search);
+    var user_id = urlSearchParams.get("user_id");
+
+    // 定义不同调整类型对应的原因选项
+    const reasonOptions = {
+        add: [
+            {value: "活动奖励", text: "活动奖励"},
+            {value: "表现优秀", text: "表现优秀"},
+            {value: "其他原因", text: "其他原因"}
+        ],
+        subtract: [
+            {value: "活动惩罚", text: "活动惩罚"},
+            {value: "违规扣除", text: "违规扣除"},
+            {value: "其他原因", text: "其他原因"}
+        ]
+    };
+
+    // 确保在页面加载后初始化
+    $(document).ready(function() {
+        // 1. 加载用户数据
+        $.ajax({
+            url: '/PointsApi/getUsersById',
+            type: 'post',
+            data: { user_id: user_id },
+            success: function(data) {
+                $(".user-name").html(data.username);
+                $(".points-value").html(data.current_points);  // 关键：设置当前积分
+                $(".user-meta").html("ID:" + data.user_id + " | 注册时间：" + data.register_date);
+                updateNewPoints();  // 数据加载后立即计算
+
+                // 初始化调整原因选项
+                updateReasonOptions('add');
+            },
+            error: function(xhr) {
+                showErrorNotification("加载用户数据失败！");
+            }
+        });
+
+        // 确认按钮点击事件
+        $("#confirmBtn").click(function() {
+            if(!isSubmitting && validateForm()) {
+                setPoints();
+            }
+        });
+    });
+
+    // 表单验证函数
+    function validateForm() {
+        let isValid = true;
+
+        // 验证积分数量
+        const pointsAmount = $("#pointsAmount").val();
+        if(!pointsAmount || isNaN(pointsAmount)) {
+            $("#pointsAmount").addClass("has-error");
+            $("#pointsAmountError").show();
+            isValid = false;
+        } else {
+            $("#pointsAmount").removeClass("has-error");
+            $("#pointsAmountError").hide();
+        }
+
+        // 验证调整原因
+        const adjustReason = $("#adjustReason").val();
+        if(!adjustReason) {
+            $("#reasonGroup").addClass("has-error");
+            $("#adjustReasonError").show();
+            isValid = false;
+        } else {
+            $("#reasonGroup").removeClass("has-error");
+            $("#adjustReasonError").hide();
+        }
+
+        // 验证备注说明
+        const adjustRemark = $("#adjustRemark").val().trim();
+        if(!adjustRemark) {
+            $("#remarkGroup").addClass("has-error");
+            $("#adjustRemarkError").show();
+            isValid = false;
+        } else {
+            $("#remarkGroup").removeClass("has-error");
+            $("#adjustRemarkError").hide();
+        }
+
+        return isValid;
+    }
+
+    //更该积分和增加积分活动
+    function setPoints() {
+        isSubmitting = true; // 设置提交标志
+        var activity_type = $("#adjustReason").val();
+        var activity_description = $("#adjustRemark").val();
+        var points = $(".new-points-value").html();
+
+        // 禁用按钮
+        $("#confirmBtn").prop("disabled", true).text("处理中...");
+
+        $.ajax({
+            url: '/PointsApi/addPoints_p2',
+            type: 'POST',
+            data: {
+                user_id: user_id,
+                activity_type: activity_type,
+                activity_description: activity_description,
+                points: points
+            },
+            success: function (data) {
+                // 显示成功通知
+                showSuccessNotification();
+
+                // 3秒后跳转页面
+                setTimeout(function() {
+                    window.location.href = '/points'; // 返回首页
+                }, 3000);
+            },
+            error: function (xhr, status, error) {
+                // 显示失败通知
+                let errorMsg = "用户积分调整失败，请重试";
+                if (xhr.responseJSON && xhr.responseJSON.message) {
+                    errorMsg = xhr.responseJSON.message;
+                }
+                showErrorNotification(errorMsg);
+
+                // 出错时重新启用按钮
+                isSubmitting = false;
+                $("#confirmBtn").prop("disabled", false).text("确认调整");
+            },
+            complete: function() {
+                // 请求完成后不重新启用按钮，因为要跳转页面
+            }
+        });
+    }
+
+    // 显示成功通知函数
+    function showSuccessNotification() {
+        const notification = document.getElementById('successNotification');
+        notification.classList.add('show');
+
+        // 3秒后自动隐藏
+        setTimeout(() => {
+            notification.classList.remove('show');
+        }, 3000);
+    }
+
+    // 显示失败通知函数
+    function showErrorNotification(message) {
+        if (message) {
+            document.getElementById('errorMessage').textContent = message;
+        }
+
+        const notification = document.getElementById('errorNotification');
+        notification.classList.add('show');
+
+        // 3秒后自动隐藏
+        setTimeout(() => {
+            notification.classList.remove('show');
+        }, 3000);
+    }
+
+    // 更新调整原因选项的函数
+    function updateReasonOptions(adjustType) {
+        const reasonSelect = document.getElementById('adjustReason');
+        const currentValue = reasonSelect.value;
+
+        // 清空现有选项（保留第一个空选项）
+        reasonSelect.innerHTML = '<option value="">-- 请选择调整原因 --</option>';
+
+        // 添加新的选项
+        reasonOptions[adjustType].forEach(option => {
+            const opt = document.createElement('option');
+            opt.value = option.value;
+            opt.textContent = option.text;
+            reasonSelect.appendChild(opt);
+        });
+
+        // 如果之前选中的值在新选项中仍然存在，则保持选中
+        if (reasonOptions[adjustType].some(opt => opt.value === currentValue)) {
+            reasonSelect.value = currentValue;
+        }
+    }
+
+    // 更新调整后积分显示的函数
+    function updateNewPoints() {
+        // 获取输入值并转换为数字
+        const pointsInput = $("#pointsAmount").val();
+        const points = parseFloat(pointsInput) || 0;
+
+        // 获取当前积分（从 .points-value 读取）
+        const currentPointsText = $(".points-value").html();
+        const currentPoints = parseFloat(currentPointsText.replace(/,/g, '')) || 0;
+
+        // 获取调整类型（增加或扣除）
+        const adjustType = $(".adjust-option.active").data("type");
+
+        // 计算新积分
+        let newPoints;
+        if (adjustType === 'add') {
+            newPoints = currentPoints + points;
+        } else {
+            newPoints = currentPoints - points;
+            if (newPoints < 0) newPoints = 0;
+        }
+
+        // 更新显示（格式化为千分位）
+        $(".new-points-value").html(newPoints);
+    }
+
+    // 积分输入变化时更新
+    $("#pointsAmount").on("input", function() {
+        updateNewPoints();
+    });
+
+    // 调整类型切换时更新
+    $(".adjust-option").click(function() {
+        $(".adjust-option").removeClass("active");
+        $(this).addClass("active");
+        updateReasonOptions($(this).data("type"));
+        updateNewPoints(); // 切换类型时重新计算
+    });
+</script>
+</body>
+</html>

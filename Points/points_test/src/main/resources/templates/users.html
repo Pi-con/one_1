@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>积分管理系统 - 用户管理</title>
+  <link rel="stylesheet" href="/css/users.css">
+</head>
+<body>
+<div class="sidebar">
+  <div class="sidebar-header">
+    <h2>积分管理系统</h2>
+  </div>
+  <ul class="sidebar-menu">
+    <li><a href="dashboard"><i>📊</i> 仪表盘</a></li>
+    <li><a href="points"><i>⭐</i> 积分管理</a></li>
+    <li><a href="users" class="active"><i>👥</i> 用户管理</a></li>
+    <li><a href="transactions"><i>🔄</i> 兑换记录</a></li>
+    <li><a href="my"><i>👤</i> 我的</a></li>
+    <li><a href="/"><i>🚪</i> 退出登录</a></li>
+  </ul>
+</div>
+
+<div class="main-content">
+  <div class="header">
+    <h1>用户管理</h1>
+    <div class="user-info">
+      <img id="urlImage" alt="用户头像">
+      <span id="usernames"></span>
+    </div>
+  </div>
+
+  <div class="action-bar">
+    <input type="text" class="search-box" id="searchInput" placeholder="搜索用户姓名或手机号...">
+    <button class="btn btn-primary" onclick="window.location.href='user_add'">添加用户</button>
+  </div>
+
+  <div class="filter-group">
+    <div class="filter-item">
+      <label for="status">状态:</label>
+      <select id="status">
+        <option value="">全部</option>
+        <option value="active">正常</option>
+        <option value="disabled">禁用</option>
+      </select>
+    </div>
+    <div class="filter-item">
+      <label for="register_date">注册日期:</label>
+      <input type="date" id="register_date">
+    </div>
+    <div class="filter-item">
+      <label for="level">等级:</label>
+      <select id="level">
+        <option value="">全部</option>
+        <option value="normal">普通会员</option>
+        <option value="silver">银牌会员</option>
+        <option value="gold">金牌会员</option>
+        <option value="platinum">白金会员</option>
+      </select>
+    </div>
+    <div>
+      <button class="btn-search" id="searchUser">搜索</button>
+    </div>
+  </div>
+
+  <div class="table-container" id="userTable">
+    <table>
+      <thead>
+      <tr>
+        <th>用户ID</th>
+        <th>用户</th>
+        <th>手机号</th>
+        <th>注册时间</th>
+        <th>会员等级</th>
+        <th>积分余额</th>
+        <th>状态</th>
+        <th class="user-operate">操作</th>
+      </tr>
+      </thead>
+      <tbody>
+      </tbody>
+    </table>
+
+    <div class="pagination">
+      <a href="#" class="page-prev">&laquo;</a>
+      <div class="page-links-container">
+        <!-- 页码将通过JS动态生成 -->
+      </div>
+      <a href="#" class="page-next">&raquo;</a>
+    </div>
+  </div>
+</div>
+
+<script th:src="@{/webjars/jquery/3.6.0/jquery.min.js}"></script>
+<script>
+  const pages = [[${pages}]];
+  // 全局分页信息
+  const paginationInfo = {
+    totalPages: 1,
+    currentPage: 1,
+    pageSize: pages,
+    visiblePages: 5
+  };
+
+  // 检查登录状态
+  function checkLogin() {
+    $.ajax({
+      url: '/LoginApi/currentUser',
+      type: 'GET',
+      success: function(data) {
+        if (data.userType===0){
+          $(".btn-primary").hide();
+          setTimeout(() => {
+            $(".action-btns").hide();
+            $(".user-operate").hide()
+          }, 100);
+        }
+        //显示头像
+        $.ajax({
+          url:'MyApi/getCurrentAvatar',
+          type:'post',
+          data:{
+            userId:data.id
+          },
+          success:function (dataUser){
+            $('#urlImage').attr('src', "http://localhost:8080"+dataUser.avatar_url);
+            $("#usernames").html(dataUser.username)
+
+          }
+        })
+
+      },
+      error: function() {
+        window.location.href = '/';
+      }
+    });
+  }
+
+  // 渲染表格数据
+  function renderTable(data) {
+    const $tbody = $("#userTable tbody");
+    $tbody.empty();
+
+    if (!data || data.length === 0) {
+      $tbody.append('<tr><td colspan="8" style="text-align:center;">暂无数据</td></tr>');
+      return;
+    }
+
+    data.forEach(user => {
+      const tr = $(`
+        <tr>
+          <td>${user.user_id}</td>
+          <td>${user.username || '-'}</td>
+          <td>${user.phone || '-'}</td>
+          <td>${new Date(user.register_date).toLocaleString()}</td>
+          <td>${getMembershipName(user.membership_Name)}</td>
+          <td>${user.current_points || 0}</td>
+          <td><span class="badge ${user.status === 'active' ? 'badge-success' : 'badge-warning'}">
+              ${user.status === 'active' ? '启用' : '禁用'}
+            </span>
+          </td>
+          <td class="action-btns">
+            <a class="edit-btn" href="users_adjuts?user_id=${user.user_id}">编辑</a>
+          </td>
+        </tr>
+      `);
+      $tbody.append(tr);
+    });
+  }
+
+  // 获取会员等级名称
+  function getMembershipName(level) {
+    const levels = {
+      'normal': '普通会员',
+      'silver': '银牌会员',
+      'gold': '金牌会员',
+      'platinum': '白金会员'
+    };
+    return levels[level] || '普通会员';
+  }
+
+  // 渲染分页
+  function renderPagination() {
+    const $container = $('.page-links-container');
+    $container.empty();
+
+    // 总是显示分页容器
+    $('.pagination').show();
+
+    // 如果只有一页，不显示页码
+    if (paginationInfo.totalPages <= 1) {
+      return;
+    }
+
+    // 计算起始和结束页码
+    let startPage = Math.max(1, paginationInfo.currentPage - Math.floor(paginationInfo.visiblePages / 2));
+    let endPage = Math.min(paginationInfo.totalPages, startPage + paginationInfo.visiblePages - 1);
+
+    // 调整起始页码，确保显示足够的页码
+    if (endPage - startPage + 1 < paginationInfo.visiblePages) {
+      startPage = Math.max(1, endPage - paginationInfo.visiblePages + 1);
+    }
+
+    // 生成页码按钮
+    for (let i = startPage; i <= endPage; i++) {
+      const activeClass = i === paginationInfo.currentPage ? 'active' : '';
+      $container.append(
+              `<a href="#" class="page-link ${activeClass}" data-page="${i}">${i}</a>`
+      );
+    }
+
+    // 更新上一页/下一页状态
+    $('.page-prev').toggleClass('disabled', paginationInfo.currentPage === 1);
+    $('.page-next').toggleClass('disabled', paginationInfo.currentPage === paginationInfo.totalPages);
+  }
+
+  // 加载数据
+  function loadData() {
+    const params = {
+      offset: paginationInfo.currentPage,
+      pageSize: paginationInfo.pageSize,
+      status: $('#status').val() || null,
+      register_date: $('#register_date').val() || null,
+      membership_Name: $('#level').val() || null,
+      phone: $('#searchInput').val() || null,
+      username: $('#searchInput').val() || null
+    };
+
+    $.ajax({
+      url: "/UsersApi/UsersListAll",
+      type: "POST",
+      data: params,
+      success: function(response) {
+        // 处理分页信息
+        if (response.totalPages) {
+          paginationInfo.totalPages = response.totalPages;
+        } else if (response.total && response.pageSize) {
+          paginationInfo.totalPages = Math.ceil(response.total / response.pageSize);
+        } else {
+
+          // 默认显示5页
+          paginationInfo.totalPages = pages;
+        }
+
+        // 渲染表格和分页
+        renderTable(response.data || response);
+        renderPagination();
+      },
+      error: function(xhr, status, error) {
+        alert('加载数据失败: ' + error);
+      }
+    });
+  }
+
+  // 初始化页面
+  function initPage() {
+    // 从URL获取参数
+    const urlParams = new URLSearchParams(window.location.search);
+    paginationInfo.currentPage = parseInt(urlParams.get('offset')) || 1;
+
+    // 设置搜索条件
+    $('#status').val(urlParams.get('status') || '');
+    $('#register_date').val(urlParams.get('register_date') || '');
+    $('#level').val(urlParams.get('membership_Name') || '');
+    $('#searchInput').val(urlParams.get('username') || urlParams.get('phone') || '');
+
+    // 加载数据
+    loadData();
+  }
+
+  // 页面加载完成后执行
+  $(document).ready(function() {
+    checkLogin();
+    initPage();
+
+    // 分页按钮事件
+    $('.pagination').on('click', '.page-prev', function(e) {
+      e.preventDefault();
+      if (paginationInfo.currentPage > 1) {
+        paginationInfo.currentPage--;
+        loadData();
+      }
+    });
+
+    $('.pagination').on('click', '.page-next', function(e) {
+      e.preventDefault();
+      if (paginationInfo.currentPage < paginationInfo.totalPages) {
+        paginationInfo.currentPage++;
+        loadData();
+      }
+    });
+
+    $('.pagination').on('click', '.page-link', function(e) {
+      e.preventDefault();
+      const page = parseInt($(this).data('page'));
+      if (!isNaN(page)) {
+        paginationInfo.currentPage = page;
+        loadData();
+      }
+    });
+
+    // 搜索按钮事件
+    $('#searchUser').click(function() {
+      paginationInfo.currentPage = 1;
+      loadData();
+    });
+
+    // 状态修改按钮事件
+
+    // 监听浏览器前进/后退
+    window.addEventListener('popstate', function() {
+      initPage();
+    });
+  });
+</script>
+</body>
+</html>

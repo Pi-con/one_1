@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>积分管理系统 - 兑换记录</title>
+    <link rel="stylesheet" href="/css/transactions.css">
+</head>
+<body>
+<div class="sidebar">
+    <div class="sidebar-header">
+        <h2>积分管理系统</h2>
+    </div>
+    <ul class="sidebar-menu">
+        <li><a href="dashboard"><i>📊</i> 仪表盘</a></li>
+        <li><a href="points"><i>⭐</i> 积分管理</a></li>
+        <li><a href="users"><i>👥</i> 用户管理</a></li>
+        <li><a href="transactions" class="active"><i>🔄</i> 兑换记录</a></li>
+        <li><a href="my"><i>👤</i> 我的</a></li>
+        <li><a href="/"><i>🚪</i> 退出登录</a></li>
+    </ul>
+</div>
+
+<div class="main-content">
+    <div class="header">
+        <h1>兑换记录</h1>
+        <div class="user-info">
+            <img id="urlImage" src="" alt="用户头像">
+            <span id="username">管理员</span>
+        </div>
+    </div>
+
+    <div class="action-bar">
+        <div class="search-container">
+        <input type="text" class="search-box" id="searchInput" placeholder="搜索订单号、用户ID或商品名称...">
+        <button id="searchBtn" class="btn btn-primary">搜索</button>
+        </div>
+        <div>
+            <button class="export-btn" onclick="window.location.href='transactions_exchange'">兑换好礼</button>
+        </div>
+    </div>
+
+    <div class="filter-group">
+        <div class="filter-item">
+            <label for="status">状态:</label>
+            <select id="status">
+                <option value="all">全部</option>
+                <option value="completed">已完成</option>
+                <option value="pending">处理中</option>
+                <option value="failed">失败</option>
+            </select>
+        </div>
+        <div class="filter-item">
+            <label for="startDate">日期范围:</label>
+            <input type="date" id="startDate">
+            <span style="margin: 0 10px;">至</span>
+            <input type="date" id="endDate">
+            <button id="dateFilterBtn" class="btn btn-primary" style="margin-left: 10px;">筛选</button>
+        </div>
+    </div>
+
+    <div class="table-container">
+        <table id="resultTable">
+            <thead>
+            <tr>
+                <th>订单号</th>
+                <th>用户</th>
+                <th>商品名称</th>
+                <th>兑换积分</th>
+                <th>兑换时间</th>
+                <th>状态</th>
+            </tr>
+            </thead>
+            <tbody>
+            <!-- 数据将通过JavaScript动态加载 -->
+            </tbody>
+        </table>
+
+        <div class="pagination" id="pagination">
+            <!-- 分页将通过JavaScript动态生成 -->
+        </div>
+    </div>
+</div>
+
+<script th:src="@{/webjars/jquery/3.6.0/jquery.min.js}"></script>
+<script>
+    //默认跳转login
+    $(document).ready(function() {
+        // 检查登录状态并加载用户信息
+        function checkLogin() {
+            $.ajax({
+                url: '/LoginApi/currentUser',
+                type: 'GET',
+                success: function(data) {
+                    $.ajax({
+                        url:'MyApi/getCurrentAvatar',
+                        type:'post',
+                        data:{
+                            userId:data.id
+                        },
+                        success:function (data){
+                            $('#urlImage').attr('src' , "http://localhost:8080"+data.avatar_url)
+                            $('#username').html(data.username)
+                        }
+                    })
+                },
+                error: function() {
+                    window.location.href = '/';
+                }
+            });
+        }
+
+        // 初始检查
+        checkLogin();
+    });
+
+    $(document).ready(function (){
+        // 存储所有数据
+        var allData = [];
+        // 当前页码
+        var currentPage = 1;
+        // 每页显示的行数
+        var rowsPerPage = 5;
+        // 当前显示的数据
+        var currentData = [];
+
+        // 从服务器获取数据
+        function fetchData() {
+            var url = "/transactions/list";
+            $.getJSON(url, function(data) {
+                allData = data.map(item => {
+                    // 将日期字符串转换为Date对象以便比较
+                    item.created_at_date = new Date(item.created_at);
+                    $("#startDate").val("")
+                    $("#endDate").val("")
+                    return item;
+                });
+                applyFilters();
+            });
+        }
+
+        // 渲染表格
+        function renderTable(data) {
+            $("tbody").empty();
+            if (data.length === 0) {
+                var tr = $("<tr></tr>");
+                tr.append($('<td colspan="6" style="text-align: center;"></td>').text("没有找到匹配的记录"));
+                $("tbody").append(tr);
+                return;
+            }
+
+            // 计算当前页的数据
+            var startIndex = (currentPage - 1) * rowsPerPage;
+            var endIndex = startIndex + rowsPerPage;
+            var pageData = data.slice(startIndex, endIndex);
+
+            for (var i = 0; i < pageData.length; i++) {
+                var tr = $("<tr></tr>");
+                tr.append($("<td></td>").text(pageData[i].order_number));
+                tr.append($("<td></td>").text(pageData[i].username));
+                tr.append($("<td></td>").text(pageData[i].product_name));
+                tr.append($("<td></td>").text(pageData[i].points_cost));
+                tr.append($("<td></td>").text(pageData[i].created_at));
+                var status = $("<td></td>");
+                switch (pageData[i].status) {
+                    case "completed":
+                        status.text("完成");
+                        break;
+                    case "pending":
+                        status.text("待完成");
+                        break;
+                    case "failed":
+                        status.text("未完成");
+                        break;
+                }
+                tr.append(status);
+                $("tbody").append(tr);
+            }
+
+            // 渲染分页
+            renderPagination(data.length);
+        }
+
+        // 渲染分页
+        function renderPagination(totalRows) {
+            var totalPages = Math.ceil(totalRows / rowsPerPage);
+            var pagination = $("#pagination");
+            pagination.empty();
+
+            // 上一页按钮
+            var prevLink = $('<a href="#" id="prevPage">&laquo;</a>');
+            if (currentPage === 1) {
+                prevLink.addClass("disabled");
+            }
+            pagination.append(prevLink);
+
+            // 页码按钮
+            var maxVisiblePages = 5; // 最多显示5个页码
+            var startPage, endPage;
+
+            if (totalPages <= maxVisiblePages) {
+                startPage = 1;
+                endPage = totalPages;
+            } else {
+                var maxPagesBeforeCurrent = Math.floor(maxVisiblePages / 2);
+                var maxPagesAfterCurrent = Math.ceil(maxVisiblePages / 2) - 1;
+
+                if (currentPage <= maxPagesBeforeCurrent) {
+                    startPage = 1;
+                    endPage = maxVisiblePages;
+                } else if (currentPage + maxPagesAfterCurrent >= totalPages) {
+                    startPage = totalPages - maxVisiblePages + 1;
+                    endPage = totalPages;
+                } else {
+                    startPage = currentPage - maxPagesBeforeCurrent;
+                    endPage = currentPage + maxPagesAfterCurrent;
+                }
+            }
+
+            // 添加页码
+            for (var i = startPage; i <= endPage; i++) {
+                var pageLink = $('<a href="#" class="page-link"></a>').text(i);
+                if (i === currentPage) {
+                    pageLink.addClass("active");
+                }
+                pagination.append(pageLink);
+            }
+
+            // 下一页按钮
+            var nextLink = $('<a href="#" id="nextP·age">&raquo;</a>');
+            if (currentPage === totalPages || totalPages === 0) {
+                nextLink.addClass("disabled");
+            }
+            pagination.append(nextLink);
+
+            // 添加分页事件
+            $(".page-link").click(function(e) {
+                e.preventDefault();
+                currentPage = parseInt($(this).text());
+                renderTable(currentData);
+            });
+
+            $("#prevPage").click(function(e) {
+                e.preventDefault();
+                if (currentPage > 1) {
+                    currentPage--;
+                    renderTable(currentData);
+                }
+            });
+
+            $("#nextPage").click(function(e) {
+                e.preventDefault();
+                if (currentPage < totalPages) {
+                    currentPage++;
+                    renderTable(currentData);
+                }
+            });
+        }
+
+        // 模糊搜索功能
+        function performSearch(keyword) {
+            if (!keyword) {
+                return allData;
+            }
+
+            keyword = keyword.toLowerCase();
+            return allData.filter(function(item) {
+                return (
+                    (item.order_number && item.order_number.toLowerCase().includes(keyword)) ||
+                    (item.username && item.username.toLowerCase().includes(keyword)) ||
+                    (item.product_name && item.product_name.toLowerCase().includes(keyword))
+                );
+            });
+        }
+
+        // 状态筛选
+        function filterByStatus(data, status) {
+            if (status === "all") {
+                return data;
+            }
+
+            return data.filter(function(item) {
+                return item.status === status;
+            });
+        }
+
+        // 日期范围筛选
+        function filterByDate(data, startDate, endDate) {
+            if (!startDate && !endDate) {
+                return data;
+            }
+
+            return data.filter(function(item) {
+                var itemDate = item.created_at_date;
+                var start = startDate ? new Date(startDate) : null;
+                var end = endDate ? new Date(endDate) : null;
+
+                // 设置结束日期的结束时间为23:59:59
+                if (end) {
+                    end.setHours(23, 59, 59, 999);
+                }
+
+                // 检查日期是否在范围内
+                var afterStart = start ? itemDate >= start : true;
+                var beforeEnd = end ? itemDate <= end : true;
+
+                return afterStart && beforeEnd;
+            });
+        }
+
+        // 应用所有筛选条件
+        function applyFilters() {
+            var keyword = $("#searchInput").val();
+            var status = $("#status").val();
+            var startDate = $("#startDate").val();
+            var endDate = $("#endDate").val();
+
+            // 按顺序应用筛选
+            var filteredData = allData;
+            filteredData = performSearch(keyword);
+            filteredData = filterByStatus(filteredData, status);
+            filteredData = filterByDate(filteredData, startDate, endDate);
+
+            // 重置当前页码
+            currentPage = 1;
+            // 保存当前数据
+            currentData = filteredData;
+            // 渲染表格
+            renderTable(filteredData);
+            $("#startDate").val("")
+            $("#endDate").val("")
+
+        }
+
+        // 初始化
+        fetchData();
+
+        // 搜索按钮点击事件
+        $("#searchBtn").click(applyFilters);
+
+        // 输入框回车事件
+        $("#searchInput").keypress(function(e) {
+            if (e.which === 13) {
+                applyFilters();
+            }
+        });
+
+        // 状态筛选事件
+        $("#status").change(applyFilters);
+
+        // 日期筛选按钮点击事件
+        $("#dateFilterBtn").click(applyFilters);
+
+        // 设置默认日期范围（最近30天）
+        function setDefaultDateRange() {
+            var endDate = new Date();
+            var startDate = new Date();
+            startDate.setDate(endDate.getDate() - 30);
+
+            $("#startDate").val(startDate.toISOString().split('T')[0]);
+            $("#endDate").val(endDate.toISOString().split('T')[0]);
+        }
+
+        setDefaultDateRange();
+    });
+</script>
+</body>
+</html>

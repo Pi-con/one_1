@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>积分管理系统 - 仪表盘</title>
+    <link rel="stylesheet" href="/css/dashboard.css">
+</head>
+<body>
+<div class="sidebar">
+    <div class="sidebar-header">
+        <h2>积分管理系统</h2>
+    </div>
+    <ul class="sidebar-menu">
+        <li><a href="dashboard" class="active"><i>📊</i> 仪表盘</a></li>
+        <li><a href="points"><i>⭐</i> 积分管理</a></li>
+        <li><a href="users"><i>👥</i> 用户管理</a></li>
+        <li><a href="transactions"><i>🔄</i> 兑换记录</a></li>
+        <li><a href="my"><i>👤</i> 我的</a></li>
+        <li><a href="/"><i>🚪</i> 退出登录</a></li>
+    </ul>
+</div>
+
+<div class="main-content">
+    <div class="header">
+        <h1 id="erd">仪表盘</h1>
+        <div class="user-info">
+            <img id="urlImage" src="" alt="用户头像">
+            <span id="username"></span>
+        </div>
+    </div>
+
+    <div class="stats-container">
+        <div class="stat-card">
+            <h3>总用户数</h3>
+            <div id="userCount" class="value">
+                <span th:text="${UserCount}"></span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <h3>总积分余额</h3>
+            <div class="value" >
+                <span id="currentPoints" th:text="${current_points}"></span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <h3>本月兑换</h3>
+            <div class="value">
+                <span th:text="${exchange}"></span>
+            </div>
+        </div>
+    </div>
+
+    <div class="activity-list">
+        <h2>最近活动</h2>
+        <div id="activity-container">
+            <!-- 活动项将通过JavaScript动态生成 -->
+        </div>
+    </div>
+</div>
+</body>
+<script th:src="@{/webjars/jquery/3.6.0/jquery.min.js}"></script>
+<script>
+
+    // 格式化日期显示
+    function formatActivityDate(dateStr) {
+        const now = new Date();
+        const activityDate = new Date(dateStr);
+        const diffDays = Math.floor((now - activityDate) / (1000 * 60 * 60 * 24));
+
+        if (diffDays === 0) {
+            return '今天 ' + activityDate.toLocaleTimeString('zh-CN', {hour: '2-digit', minute:'2-digit'});
+        } else if (diffDays === 1) {
+            return '昨天 ' + activityDate.toLocaleTimeString('zh-CN', {hour: '2-digit', minute:'2-digit'});
+        } else {
+            return activityDate.toLocaleDateString('zh-CN') + ' ' +
+                activityDate.toLocaleTimeString('zh-CN', {hour: '2-digit', minute:'2-digit'});
+        }
+    }
+
+    // 根据交易类型获取对应的图标
+    function getActivityIcon(transactionType) {
+        const icons = {
+            'earn': '⭐',      // 赚取积分
+            'spend': '🔄',     // 消费积分
+            'adjust': '🛠️',   // 调整积分
+            'expire': '⏳'    // 积分过期
+        };
+        return icons[transactionType] || '📝'; // 默认图标
+    }
+    //默认跳转login
+    $(document).ready(function() {
+
+        // 检查登录状态并加载用户信息
+        function checkLogin() {
+            $.ajax({
+                url: '/LoginApi/currentUser',
+                type: 'GET',
+                success: function(data) {
+                    $.ajax({
+                        url:'MyApi/getCurrentAvatar',
+                        type:'post',
+                        data:{
+                            userId:data.id
+                        },
+                        success:function (data){
+                            $('#urlImage').attr('src' , "http://localhost:8080"+data.avatar_url)
+                            $('#username').html(data.username)
+
+                        }
+                    })
+                    // 加载活动数据
+                    $.ajax({
+                        url:'MyApi/getActivityById',
+                        type:'post',
+                        data:{
+                            userId:data.id
+                        },
+                        success:function (activities){
+                            const container = $('#activity-container');
+                            container.empty(); // 清空现有内容
+
+                            if (activities && activities.length > 0) {
+                                activities.forEach(function(activity) {
+                                    const activityHtml = `
+                                        <div class="activity-item">
+                                            <div class="activity-icon">${getActivityIcon(activity.transaction_type)}</div>
+                                            <div class="activity-details">
+                                                <div class="activity-title">${activity.description}</div>
+                                                <div class="activity-time">${formatActivityDate(activity.transaction_date)}</div>
+                                            </div>
+                                        </div>
+                                    `;
+                                    container.append(activityHtml);
+                                });
+                            } else {
+                                container.append('<div class="no-activities">暂无活动记录</div>');
+                            }
+                        },
+                        error: function() {
+                            $('#activity-container').html('<div class="error-message">加载活动记录失败</div>');
+                        }
+                    });
+                },
+                error: function() {
+                    window.location.href = '/';
+                }
+            });
+        }
+
+        // 初始检查
+        checkLogin();
+    });
+    /**
+     * 获取总用户数
+     */
+
+
+</script>
+</html>

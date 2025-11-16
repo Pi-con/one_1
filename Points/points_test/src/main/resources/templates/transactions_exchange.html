@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>积分管理系统 - 兑换好礼</title>
+    <link rel="stylesheet" href="/css/transactions_exchange.css">
+</head>
+<body>
+<!-- 加载动画 -->
+<div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+</div>
+
+<div class="modal-container">
+    <div class="modal-header">
+        <h2>兑换好礼</h2>
+        <button class="close-btn" onclick="window.history.back()">&times;</button>
+    </div>
+
+    <div class="modal-body">
+        <div class="points-display">
+            当前可用积分: <span id="current-points">2,450</span>
+        </div>
+
+        <div class="form-group">
+            <label for="order-number">订单号</label>
+            <div class="order-number-group">
+                <input type="text" id="order-number" class="form-control order-number-input" readonly>
+                <button class="btn btn-primary btn-sm" onclick="generateOrderNumber()">生成订单号</button>
+            </div>
+        </div>
+
+        <div class="gift-grid">
+            <!-- 动态加载礼品列表 -->
+            <div class="gift-item" data-value="1" data-product-id="1" data-points-cost="200">
+                <img src="/img/coffee.jpg" alt="咖啡券">
+                <h4 class="DH_prize">星巴克咖啡券</h4>
+                <p id="noto" class="point_DH">200积分</p>
+                <p>中杯美式咖啡兑换券</p>
+            </div>
+            <div class="gift-item" data-value="2" data-product-id="2" data-points-cost="300">
+                <img src="/img/movie.jpg" alt="电影票">
+                <h4 class="DH_prize">电影票</h4>
+                <p class="point_DH">300积分</p>
+                <p>任意场次2D电影票</p>
+            </div>
+            <div class="gift-item" data-value="3" data-product-id="3" data-points-cost="1500">
+                <img src="/img/speaker.jpg" alt="蓝牙音箱">
+                <h4 class="DH_prize">蓝牙音箱</h4>
+                <p class="point_DH">1500积分</p>
+                <p>便携式无线蓝牙音箱</p>
+            </div>
+            <div class="gift-item" data-value="4" data-product-id="4" data-points-cost="500">
+                <img src="/img/lesson.jpg" alt="1小时课程">
+                <h4 class="DH_prize">1小时课程</h4>
+                <p class="point_DH">500积分</p>
+                <p>一对一专业课程</p>
+            </div>
+            <div class="gift-item" data-value="5"  data-points-cost="800">
+                <img src="/img/tshirt.jpg" alt="定制T恤">
+                <h4 class="DH_prize">定制T恤</h4>
+                <p class="point_DH">800积分</p>
+                <p>个性化定制T恤</p>
+            </div>
+        </div>
+
+        <div class="form-group" id="group-one" style="margin-top: 30px;">
+            <label for="delivery-info">收货信息</label>
+            <textarea id="delivery-info" class="form-control" rows="3" placeholder="如果是实物礼品，请填写收货地址和联系方式"></textarea>
+        </div>
+
+        <div class="form-group">
+            <label for="remarks">备注</label>
+            <textarea id="remarks" class="form-control" rows="2" placeholder="可填写特殊要求或其他说明"></textarea>
+        </div>
+    </div>
+
+    <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="window.history.back()">取消</button>
+        <button class="btn btn-primary" onclick="confirmExchange()">确认兑换</button>
+    </div>
+</div>
+
+<!-- 引入jQuery -->
+<script th:src="@{/webjars/jquery/3.6.0/jquery.min.js}"></script>
+<script>
+    $("#group-one").hide();
+    // 当前用户ID设为固定值1
+    let CURRENT_USER_ID = 1;
+    // 获取当前时间并格式化为数据库需要的格式
+    var transaction_date = new Date().getFullYear() + '-' +
+        ('0' + (new Date().getMonth() + 1)).slice(-2) + '-' +
+        ('0' + new Date().getDate()).slice(-2) + ' ' +
+        ('0' + new Date().getHours()).slice(-2) + ':' +
+        ('0' + new Date().getMinutes()).slice(-2) + ':' +
+        ('0' + new Date().getSeconds()).slice(-2);
+
+    // 现在 currentDateTime 变量中就存储着如 "2025-05-01 08:45:00" 这样的字符串
+    var points_change=0;
+    var description='';
+    var user_id=0;
+    $(".gift-item").click(function() {
+        // 获取当前点击的 gift-item
+        var selectedItem = $(this);
+
+        // 获取对应的积分元素（.point_DH）
+        var pointsElement = selectedItem.find(".point_DH");
+        var DH_prizeElement = selectedItem.find(".DH_prize");
+        var pointsText = pointsElement.text(); // 如 "200积分"
+        var DH_prizeText = DH_prizeElement.text(); // 如 "星巴克券"
+
+        // 或者直接获取 data-points-cost（纯数字）
+        var number = parseInt(pointsText.match(/\d+/)[0], 10);
+        points_change=-number;
+        description=DH_prizeText;
+    });
+    $(".btn-primary").click(function (){
+        $.ajax({
+            url: '/transactions/addTransactions',
+            type: 'POST',
+            contentType: 'application/json',
+            data:JSON.stringify({
+                user_id:CURRENT_USER_ID,
+                transaction_date:transaction_date,
+                points_change:points_change,
+                description:description
+            }),
+            success: function() {
+            },
+            error: function(xhr) {
+                hideLoading();
+                alert(`兑换请求失败: ${xhr.statusText || '网络错误'}`);
+                console.error(xhr.responseText);
+            }
+        });
+    })
+    //默认跳转login
+    $(document).ready(function() {
+        // 检查登录状态并加载用户信息
+        function checkLogin() {
+            $.ajax({
+                url: '/LoginApi/currentUser',
+                type: 'GET',
+                success: function(data) {
+                    CURRENT_USER_ID=data.id
+                },
+                error: function() {
+                    window.location.href = '/';
+                }
+            });
+        }
+
+        // 初始检查
+        checkLogin();
+    });
+
+    // 生成随机订单号
+    function generateOrderNumber() {
+        const timestamp = new Date().getTime();
+        const randomNum = Math.floor(Math.random() * 10000);
+        const orderNumber = `ORD${timestamp}${randomNum.toString().padStart(4, '0')}`;
+        document.getElementById('order-number').value = orderNumber;
+    }
+
+    // 页面加载时获取用户积分并生成订单号
+    window.onload = function() {
+        generateOrderNumber();
+        fetchCurrentPoints();
+    };
+
+    // 从后端获取当前用户积分
+    function fetchCurrentPoints() {
+        showLoading();
+        $.ajax({
+            url: `/UsersApi/getCurrentPoints/${CURRENT_USER_ID}`,
+            type: 'GET',
+            success: function(response) {
+                hideLoading();
+                if (response && response.currentPoints !== undefined) {
+                    $('#current-points').text(response.currentPoints.toLocaleString());
+                } else {
+                    console.error('Invalid response format');
+                }
+            },
+            error: function(xhr) {
+                hideLoading();
+                console.error('Failed to fetch points:', xhr.statusText);
+            }
+        });
+    }
+
+    // 礼品选择逻辑
+    document.querySelectorAll('.gift-item').forEach(item => {
+        item.addEventListener('click', function() {
+            document.querySelectorAll('.gift-item').forEach(i => i.classList.remove('selected'));
+            this.classList.add('selected');
+        });
+    });
+
+    // 确认兑换逻辑
+    function confirmExchange() {
+        const orderNumber = document.getElementById('order-number').value;
+        const selectedGift = document.querySelector('.gift-item.selected');
+        const deliveryInfo = document.getElementById('delivery-info').value;
+        const remarks = document.getElementById('remarks').value;
+
+        // 验证必选字段
+        if (!orderNumber) return alert('请先生成订单号');
+        if (!selectedGift) return alert('请选择要兑换的礼品');
+
+        // 提取关键数据
+        const productId = selectedGift.getAttribute('data-product-id');
+        const pointsSpent = parseInt(selectedGift.getAttribute('data-points-cost'));
+        const giftName = selectedGift.querySelector('h4').textContent;
+
+        // 检查积分是否足够
+        const currentPoints = parseInt($('#current-points').text().replace(/,/g, ''));
+        if (currentPoints < pointsSpent) return alert('积分不足，无法兑换该礼品');
+
+        if (confirm(`确认兑换 ${giftName} (${pointsSpent}积分)？订单号: ${orderNumber}`)) {
+            showLoading();
+
+            // 构造请求数据
+            const redemptionData = {
+                order_number: orderNumber,
+                user_id: CURRENT_USER_ID,
+                product_id: parseInt(productId),
+                points_spent: pointsSpent,
+                notes: remarks,
+                status: 'pending'
+            };
+
+            // 发送AJAX请求
+            $.ajax({
+                url: '/transactions/transactions/add',
+                type: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify(redemptionData),
+                success: function(response) {
+                    hideLoading();
+                    if (response.success) {
+                        alert('兑换成功！');
+                        // 更新积分显示
+                        $('#current-points').text((currentPoints - pointsSpent).toLocaleString());
+                        // 跳转至订单列表页
+                        window.location.href = 'transactions';
+                    } else {
+                        alert(`兑换失败: ${response.message}`);
+                    }
+                },
+                error: function(xhr) {
+                    hideLoading();
+                    alert(`兑换请求失败: ${xhr.statusText || '网络错误'}`);
+                    console.error(xhr.responseText);
+                }
+            });
+        }
+    }
+
+    // 加载动画函数
+    function showLoading() { $('#loadingOverlay').show(); }
+    function hideLoading() { $('#loadingOverlay').hide(); }
+</script>
+</body>
+</html>

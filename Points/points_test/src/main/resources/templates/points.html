@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>积分管理系统 - 积分管理</title>
+  <link rel="stylesheet" href="/css/points.css">
+</head>
+<body>
+<div class="sidebar">
+  <div class="sidebar-header">
+    <h2>积分管理系统</h2>
+  </div>
+  <ul class="sidebar-menu">
+    <li><a href="dashboard"><i>📊</i> 仪表盘</a></li>
+    <li><a href="points" class="active"><i>⭐</i> 积分管理</a></li>
+    <li><a href="users"><i>👥</i> 用户管理</a></li>
+    <li><a href="transactions"><i>🔄</i> 兑换记录</a></li>
+    <li><a href="my"><i>👤</i> 我的</a></li>
+    <li><a href="/"><i>🚪</i> 退出登录</a></li>
+  </ul>
+</div>
+
+<div class="main-content">
+  <div class="header">
+    <h1>积分管理</h1>
+    <div class="user-info">
+      <img id="urlImage" src="" alt="用户头像">
+      <span id="username"></span>
+    </div>
+  </div>
+
+  <div class="action-bar">
+      <div class="search-container">
+      <input type="text" class="search-box" placeholder="搜索姓名或手机号...">
+      <button class="btn-search">搜索</button>
+    </div>
+    <button class="btn btn-primary" onclick="window.location.href='distributing_points'">发放积分</button>
+  </div>
+
+  <div class="table-container">
+    <table>
+      <thead>
+      <tr>
+        <th>用户ID</th>
+        <th>姓名</th>
+        <th>手机号</th>
+        <th>当前积分</th>
+        <th>累计积分</th>
+        <th>状态</th>
+        <th class="points-adjust">操作</th>
+      </tr>
+      </thead>
+      <tbody>
+      </tbody>
+    </table>
+
+    <div class="pagination">
+      <a href="#" class="page-prev">&laquo;</a>
+      <div class="page-links-container">
+        <a href="/points?offset=1" class="page-link">1</a>
+        <a href="/points?offset=2" class="page-link">2</a>
+        <a href="/points?offset=3" class="page-link">3</a>
+        <a href="/points?offset=4" class="page-link">4</a>
+        <a href="/points?offset=5" class="page-link">5</a>
+      </div>
+      <a href="#" class="page-next">&raquo;</a>
+    </div>
+  </div>
+</div>
+
+
+<script th:src="@{/webjars/jquery/3.6.0/jquery.min.js}"></script>
+<script>
+  //默认跳转login
+  $(document).ready(function() {
+    // 检查登录状态并加载用户信息
+    function checkLogin() {
+      $.ajax({
+        url: '/LoginApi/currentUser',
+        type: 'GET',
+        success: function(data) {
+          if (data.userType===0){
+            $(".btn-primary").hide();
+            setTimeout(() => {
+              $(".points-adjust").hide();
+
+            }, 100);
+          }
+          $.ajax({
+            url:'MyApi/getCurrentAvatar',
+            type:'post',
+            data:{
+              userId:data.id
+            },
+            success:function (data){
+              $('#urlImage').attr('src' , "http://localhost:8080"+data.avatar_url)
+              $('#username').html(data.username)
+            }
+          })
+        },
+        error: function() {
+          window.location.href = '/';
+        }
+      });
+    }
+
+    // 初始检查
+    checkLogin();
+  });
+
+  $(function() {
+    const pages = [[${pages}]];
+    // 全局变量存储分页信息
+    let paginationInfo = {
+
+      totalPages: pages, // 初始设为6，实际应从后端获取
+      currentPage: 1,
+      visiblePages: 5 // 可见的页码数量
+    };
+
+    // 初始化页面
+    initPage();
+
+    // 搜索按钮点击事件
+    $('.btn-search').click(function() {
+      performSearch();
+    });
+
+    // 初始化页面
+    function initPage() {
+      // 从URL获取当前页码
+      const urlParams = new URLSearchParams(window.location.search);
+      paginationInfo.currentPage = parseInt(urlParams.get('offset')) || 1;
+
+      // 加载数据
+      loadAllUsers();
+
+      // 初始化分页
+      renderPagination();
+    }
+
+    // 执行搜索函数
+    function performSearch() {
+      var keyword = $('.search-box').val().trim();
+
+      if(keyword.length === 0) {
+        loadAllUsers(); // 如果搜索框为空，则加载所有用户
+        return;
+      }
+
+      // 发送搜索请求
+      $.ajax({
+        url: '/PointsApi/getUsers',
+        type: 'GET',
+        data: { keyword: keyword },
+        success: function(data) {
+          updateTable(data);
+          // 搜索时隐藏分页
+          $('.pagination').hide();
+          $(".search-box").val("")
+        },
+        error: function(xhr, status, error) {
+          alert('搜索失败: ' + error);
+        }
+      });
+    }
+
+    // 加载所有用户函数
+    function loadAllUsers() {
+      $.ajax({
+        url: '/PointsApi/getAllUsers',
+        type: 'post',
+        data: {
+          offset: paginationInfo.currentPage,
+        },
+        success: function(data) {
+          updateTable(data);
+          // 如果后端返回了总页数，更新分页信息
+          if(data.totalPages) {
+            paginationInfo.totalPages = data.totalPages;
+            renderPagination();
+          }
+          // 显示分页
+          $('.pagination').show();
+        },
+        error: function(xhr, status, error) {
+          alert('加载用户数据失败: ' + error);
+        }
+      });
+    }
+
+    // 更新表格数据的通用函数
+    function updateTable(data) {
+      // 清空原有表格数据
+      $('tbody').empty();
+
+      // 填充数据
+      if(data && data.length > 0) {
+        for(var i = 0; i < data.length; i++) {
+          var tr = $("<tr></tr>");
+          tr.append("<td>" + data[i].user_id + "</td>");
+          tr.append("<td>" + data[i].username + "</td>");
+          tr.append("<td>" + data[i].phone + "</td>");
+          tr.append("<td>" + data[i].current_points + "</td>");
+          tr.append("<td>" + data[i].total_points_earned + "</td>");
+
+          // 状态显示
+          var statusText = "";
+          var statusClass = "";
+          if(data[i].status === "active") {
+            statusText = "启用";
+            statusClass = "badge-success";
+          } else if(data[i].status === "disabled") {
+            statusText = "禁用";
+            statusClass = "badge-warning";
+          } else {
+            statusText = data[i].status;
+            statusClass = "badge-warning";
+          }
+
+          tr.append("<td><span class='badge " + statusClass + "'>" + statusText + "</span></td>");
+          tr.append("<td class='points-adjust'><a href='/points_adjust?user_id=" + data[i].user_id + "&current_points="+data[i].current_points+"' style='color: #337ab7;'>调整</a></td>");
+          $("tbody").append(tr);
+        }
+      } else {
+        $('tbody').html('<tr><td colspan="7" style="text-align: center;">没有找到用户数据</td></tr>');
+      }
+    }
+
+    // 渲染分页控件
+    function renderPagination() {
+      const { totalPages, currentPage, visiblePages } = paginationInfo;
+      const $container = $('.page-links-container');
+      $container.empty();
+
+      // 计算起始和结束页码
+      let startPage = Math.max(1, currentPage - Math.floor(visiblePages / 2));
+      let endPage = startPage + visiblePages - 1;
+
+      if (endPage > totalPages) {
+        endPage = totalPages;
+        startPage = Math.max(1, endPage - visiblePages + 1);
+      }
+
+      // 生成页码按钮
+      for (let i = startPage; i <= endPage; i++) {
+        const activeClass = i === currentPage ? 'active' : '';
+        $container.append(
+                `<a href="/points?offset=${i}" class="page-link ${activeClass}">${i}</a>`
+        );
+      }
+
+      // 更新上一页/下一页状态
+      $('.page-prev').toggleClass('disabled', currentPage === 1);
+      $('.page-next').toggleClass('disabled', currentPage === totalPages);
+    }
+
+    // 分页按钮点击事件
+    $('.pagination').on('click', '.page-prev', function(e) {
+      e.preventDefault();
+      if (paginationInfo.currentPage > 1) {
+        paginationInfo.currentPage--;
+        navigateToPage();
+      }
+    });
+
+    $('.pagination').on('click', '.page-next', function(e) {
+      e.preventDefault();
+      if (paginationInfo.currentPage < paginationInfo.totalPages) {
+        paginationInfo.currentPage++;
+        navigateToPage();
+      }
+    });
+
+    $('.pagination').on('click', '.page-link', function(e) {
+      e.preventDefault();
+      const pageNum = parseInt($(this).text());
+      if (!isNaN(pageNum)) {
+        paginationInfo.currentPage = pageNum;
+        navigateToPage();
+      }
+    });
+
+    // 导航到指定页面
+    function navigateToPage() {
+      window.location.href = `/points?offset=${paginationInfo.currentPage}`;
+    }
+  });
+</script>
+</body>
+</html>

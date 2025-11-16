@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>积分管理系统 - 我的</title>
+    <link rel="stylesheet" href="/css/my.css">
+</head>
+<body>
+<div class="sidebar">
+    <div class="sidebar-header">
+        <h2>积分管理系统</h2>
+    </div>
+    <ul class="sidebar-menu">
+        <li><a href="dashboard"><i>📊</i> 仪表盘</a></li>
+        <li><a href="points"><i>⭐</i> 积分管理</a></li>
+        <li><a href="users"><i>👥</i> 用户管理</a></li>
+        <li><a href="transactions"><i>🔄</i> 兑换记录</a></li>
+        <li><a href="my" class="active"><i>👤</i> 我的</a></li>
+        <li><a href="/"><i>🚪</i> 退出登录</a></li>
+    </ul>
+</div>
+
+<div class="main-content">
+    <div class="header">
+        <h1>我的</h1>
+        <div class="user-info">
+            <img id="urlImage" src="" alt="用户头像">
+            <span id="usernames"></span>
+        </div>
+    </div>
+
+    <div class="profile-card">
+        <img src="" alt="用户头像" class="profile-avatar">
+        <div class="profile-details">
+            <div class="profile-name" id="username">加载中...</div>
+            <div class="profile-meta">
+                <span>ID: 加载中...</span>
+                <span>注册时间: 加载中...</span>
+            </div>
+            <div>
+                <span class="profile-badge"  id="membership_level"></span>
+                <span class="profile-badge" id="verified"></span>
+            </div>
+        </div>
+        <button class="edit-btn" id="goUp" onclick="window.location.href='Edit_User'">编辑资料</button>
+    </div>
+
+    <div class="points-summary">
+        <div class="points-card">
+            <h3>当前积分</h3>
+            <div class="value" id="current_points"></div>
+            <div>可用积分</div>
+        </div>
+        <div class="points-card">
+            <h3>累计获得</h3>
+            <div class="value" id="total_points_earned"></div>
+            <div>历史总积分</div>
+        </div>
+        <div class="points-card" id="points_spent">
+            <h3>已兑换</h3>
+            <div class="value"></div>
+            <div>已使用积分</div>
+        </div>
+    </div>
+
+    <div class="activity-list">
+        <h2>最近活动</h2>
+        <div id="activity-container">
+            <!-- 活动项将通过JavaScript动态生成 -->
+        </div>
+    </div>
+</div>
+</body>
+<script th:src="@{/webjars/jquery/3.6.0/jquery.min.js}"></script>
+<script>
+    // 只在需要时刷新（例如URL中有refresh参数）
+    if (new URLSearchParams(location.search).has('refresh')) {
+        location.reload();
+    }
+
+    // 格式化日期显示
+    function formatActivityDate(dateStr) {
+        const now = new Date();
+        const activityDate = new Date(dateStr);
+        const diffDays = Math.floor((now - activityDate) / (1000 * 60 * 60 * 24));
+
+        if (diffDays === 0) {
+            return '今天 ' + activityDate.toLocaleTimeString('zh-CN', {hour: '2-digit', minute:'2-digit'});
+        } else if (diffDays === 1) {
+            return '昨天 ' + activityDate.toLocaleTimeString('zh-CN', {hour: '2-digit', minute:'2-digit'});
+        } else {
+            return activityDate.toLocaleDateString('zh-CN') + ' ' +
+                activityDate.toLocaleTimeString('zh-CN', {hour: '2-digit', minute:'2-digit'});
+        }
+    }
+
+    // 根据交易类型获取对应的图标
+    function getActivityIcon(transactionType) {
+        const icons = {
+            'earn': '⭐',      // 赚取积分
+            'spend': '🔄',     // 消费积分
+            'adjust': '🛠️',   // 调整积分
+            'expire': '⏳'    // 积分过期
+        };
+        return icons[transactionType] || '📝'; // 默认图标
+    }
+
+    $(document).ready(function() {
+        // 检查登录状态并加载用户信息
+        function checkLogin() {
+            $.ajax({
+                url: '/LoginApi/currentUser',
+                type: 'GET',
+                success: function(data) {
+                    $.ajax({
+                        url:'MyApi/getCurrentAvatar',
+                        type:'post',
+                        data:{
+                            userId:data.id
+                        },
+                        success:function (dataUser){
+                            $('.profile-avatar').attr('src', "http://localhost:8080"+dataUser.avatar_url);
+                            $('#urlImage').attr('src', "http://localhost:8080"+dataUser.avatar_url);
+                            $("#usernames").html(dataUser.username)
+                            $('#username').text(dataUser.username);
+
+                            // 会员等级显示（添加中文翻译）
+                            var membership_Name = {
+                                'normal': '普通会员',
+                                'silver': '银牌会员',
+                                'gold': '金牌会员',
+                                'platinum': '白金会员'
+                            };
+                            $('#membership_level').text(membership_Name[dataUser.membership_Name] || dataUser.membership_Name);
+
+                            // 验证状态
+                            $('#verified').text(dataUser.verified ? '已验证' : '未验证');
+                            $('#verified').toggleClass('verified-badge', dataUser.verified);
+                            $('#verified').toggleClass('unverified-badge', !dataUser.verified);
+
+                            // 积分信息
+                            $('#current_points').text(dataUser.current_points);
+                            $('#total_points_earned').text(dataUser.total_points_earned);
+                            $('#points_spent .value').text(dataUser.points_spent);
+
+                            // 其他信息
+                            $('.profile-meta span:first').text('ID: ' + dataUser.user_id);
+                            $('.profile-meta span:nth-child(2)').text('注册时间: ' + dataUser.register_date);
+                            $('.profile-meta span:nth-child(3)').text('最后登录: ' + dataUser.last_login);
+                        }
+                    });
+
+                    // 加载活动数据
+                    $.ajax({
+                        url:'MyApi/getActivityById',
+                        type:'post',
+                        data:{
+                            userId:data.id
+                        },
+                        success:function (activities){
+                            const container = $('#activity-container');
+                            container.empty(); // 清空现有内容
+
+                            if (activities && activities.length > 0) {
+                                activities.forEach(function(activity) {
+                                    const activityHtml = `
+                                        <div class="activity-item">
+                                            <div class="activity-icon">${getActivityIcon(activity.transaction_type)}</div>
+                                            <div class="activity-details">
+                                                <div class="activity-title">${activity.description}</div>
+                                                <div class="activity-time">${formatActivityDate(activity.transaction_date)}</div>
+                                            </div>
+                                        </div>
+                                    `;
+                                    container.append(activityHtml);
+                                });
+                            } else {
+                                container.append('<div class="no-activities">暂无活动记录</div>');
+                            }
+                        },
+                        error: function() {
+                            $('#activity-container').html('<div class="error-message">加载活动记录失败</div>');
+                        }
+                    });
+                },
+                error: function() {
+                    window.location.href = '/';
+                }
+            });
+        }
+
+        // 初始检查
+        checkLogin();
+    });
+</script>
+</html>

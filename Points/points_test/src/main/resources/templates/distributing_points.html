@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>积分管理系统 - 发放积分</title>
+    <link rel="stylesheet" href="/css/distributing_points.css">
+</head>
+<body>
+<!-- 发放积分弹窗 -->
+<div class="modal-overlay">
+    <div class="modal-container">
+        <div class="modal-header">
+            <h3 class="modal-title">发放积分</h3>
+            <button class="modal-close" onclick="window.history.back()">&times;</button>
+        </div>
+
+        <div class="modal-body">
+            <div class="form-group" id="userGroup">
+                <label for="userSearch">选择用户</label>
+                <select id="userSearch" class="form-control" size="1">
+                    <option value="" selected disabled>请选择</option>
+                    <option th:each="user: ${usernameList}"
+                            th:value="${user.user_id}"
+                            th:text="${user.username}">
+                    </option>
+                </select>
+                <div class="error-message" id="userError">请选择用户</div>
+            </div>
+
+            <div class="form-group" id="pointsGroup">
+                <label for="pointsAmount">积分数量</label>
+                <input type="number" id="pointsAmount" class="form-control" placeholder="输入积分数量" min="1">
+                <div class="error-message" id="pointsError">请输入有效的积分数量</div>
+            </div>
+
+            <div class="form-group" id="reasonGroup">
+                <label for="pointsReason">发放原因</label>
+                <select id="pointsReason" class="form-control">
+                    <option value="">-- 请选择发放原因 --</option>
+                    <option value="活动奖励">活动奖励</option>
+                    <option value="表现优秀">表现优秀</option>
+                    <option value="其他原因">其他原因</option>
+                </select>
+                <div class="error-message" id="reasonError">请选择发放原因</div>
+            </div>
+
+            <div class="form-group" id="remarkGroup">
+                <label for="pointsRemark">备注说明</label>
+                <textarea id="pointsRemark" class="form-control" rows="3" placeholder="可填写具体说明"></textarea>
+                <div class="error-message" id="remarkError">请填写备注说明</div>
+            </div>
+
+            <div class="points-preview">
+                <div>即将发放</div>
+                <div class="points-value">0 积分</div>
+                <div>给 <span id="selectedUserName">未选择用户</span></div>
+            </div>
+        </div>
+
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="window.history.back()">取消</button>
+            <button class="btn btn-primary" id="confirmBtn">确认发放</button>
+        </div>
+    </div>
+</div>
+
+<!-- 成功提示 -->
+<div class="notification success-notification" id="successNotification">
+    <div class="notification-icon success-icon">
+        <svg viewBox="0 0 24 24">
+            <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/>
+        </svg>
+    </div>
+    <div class="notification-content">
+        <div class="notification-title success-title">发放成功</div>
+        <div class="notification-message success-message">积分已成功发放给用户</div>
+    </div>
+    <div class="progress-bar"></div>
+</div>
+
+<!-- 失败提示 -->
+<div class="notification error-notification" id="errorNotification">
+    <div class="notification-icon error-icon">
+        <svg viewBox="0 0 24 24">
+            <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+        </svg>
+    </div>
+    <div class="notification-content">
+        <div class="notification-title error-title">发放失败</div>
+        <div class="notification-message error-message" id="errorMessage">操作失败，请重试</div>
+    </div>
+    <div class="progress-bar"></div>
+</div>
+
+<script th:src="@{/webjars/jquery/3.6.0/jquery.min.js}"></script>
+<script>
+    // 全局变量，防止重复提交
+    let isSubmitting = false;
+
+    $(document).ready(function() {
+        // 更新积分预览
+        $('#pointsAmount').on('input', function() {
+            const points = $(this).val() || '0';
+            $('.points-value').text(points + ' 积分');
+        });
+
+        // 更新选中的用户名
+        $('#userSearch').change(function() {
+            const selectedText = $(this).find('option:selected').text();
+            $('#selectedUserName').text(selectedText || '未选择用户');
+        });
+
+        // 确认按钮点击事件
+        $('#confirmBtn').click(function() {
+            if(!isSubmitting && validateForm()) {
+                submitPoints();
+            }
+        });
+    });
+
+    // 表单验证函数
+    function validateForm() {
+        let isValid = true;
+
+        // 验证用户选择
+        if($('#userSearch').val() === null || $('#userSearch').val() === '') {
+            $('#userGroup').addClass('has-error');
+            $('#userError').show();
+            isValid = false;
+        } else {
+            $('#userGroup').removeClass('has-error');
+            $('#userError').hide();
+        }
+
+        // 验证积分数量
+        const pointsAmount = $('#pointsAmount').val();
+        if(!pointsAmount || isNaN(pointsAmount) || parseInt(pointsAmount) <= 0) {
+            $('#pointsGroup').addClass('has-error');
+            $('#pointsError').show();
+            isValid = false;
+        } else {
+            $('#pointsGroup').removeClass('has-error');
+            $('#pointsError').hide();
+        }
+
+        // 验证发放原因
+        if($('#pointsReason').val() === '') {
+            $('#reasonGroup').addClass('has-error');
+            $('#reasonError').show();
+            isValid = false;
+        } else {
+            $('#reasonGroup').removeClass('has-error');
+            $('#reasonError').hide();
+        }
+
+        // 验证备注说明
+        const remark = $('#pointsRemark').val().trim();
+        if(!remark) {
+            $('#remarkGroup').addClass('has-error');
+            $('#remarkError').show();
+            isValid = false;
+        } else {
+            $('#remarkGroup').removeClass('has-error');
+            $('#remarkError').hide();
+        }
+
+        return isValid;
+    }
+
+    // 提交积分发放
+    function submitPoints() {
+        isSubmitting = true; // 设置提交标志
+        var user_id = $('#userSearch').val();
+        var points = $('#pointsAmount').val();
+        var activity_type = $('#pointsReason').val();
+        var activity_description = $('#pointsRemark').val();
+
+        // 禁用按钮
+        $('#confirmBtn').prop('disabled', true).text('发放中...');
+
+        $.ajax({
+            url: '/PointsApi/addPoints',
+            type: 'POST',
+            data: {
+                user_id: user_id,
+                activity_type: activity_type,
+                activity_description: activity_description,
+                points: points
+            },
+            success: function(data) {
+                // 显示成功通知
+                showSuccessNotification();
+
+                // 3秒后跳转页面
+                setTimeout(function() {
+                    window.location.href = '/points';
+                }, 3000);
+            },
+            error: function(xhr, status, error) {
+                // 显示失败通知
+                let errorMsg = '操作失败！';
+                if (xhr.responseJSON && xhr.responseJSON.message) {
+                    errorMsg = xhr.responseJSON.message;
+                }
+                showErrorNotification(errorMsg);
+
+                // 出错时重新启用按钮
+                isSubmitting = false;
+                $('#confirmBtn').prop('disabled', false).text('确认发放');
+            },
+            complete: function() {
+                // 请求完成后不重新启用按钮，因为要跳转页面
+            }
+        });
+    }
+
+    // 显示成功通知函数
+    function showSuccessNotification() {
+        const notification = $('#successNotification');
+        notification.addClass('show');
+
+        // 3秒后自动隐藏
+        setTimeout(() => {
+            notification.removeClass('show');
+        }, 3000);
+    }
+
+    // 显示失败通知函数
+    function showErrorNotification(message) {
+        const notification = $('#errorNotification');
+        $('#errorMessage').text(message || '操作失败，请重试');
+        notification.addClass('show');
+
+        // 3秒后自动隐藏
+        setTimeout(() => {
+            notification.removeClass('show');
+        }, 3000);
+    }
+</script>
+</body>
+</html>
